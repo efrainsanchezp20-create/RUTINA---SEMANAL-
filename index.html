@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cuestionario de Rutina Semanal</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --accent-text:#082f49; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); padding:24px; }
+    .container { max-width:720px; margin:0 auto; }
+    .step { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:20px; margin-bottom:16px; }
+    .step-title { margin:0 0 14px; font-size:1.05rem; font-weight:600; }
+    .options { display:grid; gap:10px; }
+    .option { display:flex; align-items:center; gap:10px; padding:12px 14px; border:1px solid var(--border); border-radius:10px; cursor:pointer; }
+    .option:hover { border-color:var(--accent); background:rgba(56,189,248,.08); }
+    .custom-input { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:.95rem; }
+    .actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:18px; }
+    button { padding:12px 18px; border-radius:10px; border:1px solid var(--border); font-weight:600; cursor:pointer; }
+    .btn-primary { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
+    .btn-secondary { background:transparent; color:var(--text); }
+    pre { background:#020617; border-radius:12px; padding:16px; overflow-x:auto; font-size:.9rem; }
+
+    .day, details { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin: 10px 0; }
+    summary { cursor: pointer; font-weight: 600; }
+    #plan h3 { color: var(--accent); margin: 14px 0 4px; font-size: 1rem; }
+    #plan li { margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>Rutina semanal — Cuestionario rápido</h1>
+    <p style="color: var(--muted);">Completa los pasos para generar tu plan o usa el salto rápido.</p>
+    <form id="quiz-form"></form>
+    <div class="actions">
+      <button type="button" class="btn-primary" id="submit-btn">Generar plan</button>
+      <button type="button" class="btn-secondary" id="skip-btn">Saltar preguntas y generar plan base</button>
+    </div>
+    <div id="plan" aria-live="polite"></div>
+    <details><summary>Ver datos del cuestionario (JSON)</summary><pre id="output"></pre></details>
+  </main>
+  <script>
+    const opt = (value, label) => ({ value, label });
+    const STEPS = [
+      { id:"level", title:"¿Cuál es tu nivel actual de actividad física?", customPlaceholder:"Otro nivel", options:[
+        opt("beginner","Principiante (empezando o retomando)"), opt("intermediate","Intermedio (me muevo 2-3 veces por semana)"), opt("advanced","Avanzado (entrenamiento constante)")] },
+      { id:"goal", title:"¿Cuál es tu objetivo principal ahora mismo?", customPlaceholder:"Otro objetivo", options:[
+        opt("strength","Ganar fuerza y tonificar"), opt("endurance_energy","Resistencia, cardio y más energía"), opt("mobility","Movilidad, postura y alivio de tensión")] },
+      { id:"duration", title:"¿Cuánto tiempo puedes dedicar por sesión?", customPlaceholder:"Otro tiempo", options:[
+        opt("15_20_min","15 a 20 minutos"), opt("30_45_min","30 a 45 minutos"), opt("60_min","60 minutos o más")] },
+      { id:"notes", title:"¿Hay algo más que deba tener en cuenta (equipo, días libres, molestias)?", customPlaceholder:"Ej. solo en casa, sin pesas, fines de semana ocupados...", options:[
+        opt("No","No, estoy lista para el plan")] }
+    ];
+    const form = document.getElementById("quiz-form");
+    const output = document.getElementById("output");
+
+    function renderForm() {
+      form.innerHTML = STEPS.map((s) => `<section class="step"><h2 class="step-title">${s.title}</h2><div class="options">
+        ${s.options.map((o) => `<label class="option"><input type="radio" name="${s.id}" value="${o.value}">${o.label}</label>`).join("")}
+        <div class="option"><input type="radio" name="${s.id}" value="__custom__" aria-label="Respuesta personalizada">
+        <input type="text" class="custom-input" data-custom-for="${s.id}" placeholder="${s.customPlaceholder}"></div></div></section>`).join("");
+      form.addEventListener("input", (e) => {
+        const id = e.target.dataset.customFor;
+        if (id) form.querySelector(`input[name="${id}"][value="__custom__"]`).checked = true;
+      });
+      form.addEventListener("submit", (e) => e.preventDefault());
+    }
+
+    function collectAnswers(skipped = false) {
+      if (skipped) return { mode:"baseline_skip", query:"Skip questions and generate the baseline plan now" };
+      const answers = {};
+      STEPS.forEach((s) => {
+        const sel = form.querySelector(`input[name="${s.id}"]:checked`);
+        if (!sel) answers[s.id] = null;
+        else if (sel.value === "__custom__") answers[s.id] = form.querySelector(`input[data-custom-for="${s.id}"]`).value.trim() || "custom_empty";
+        else answers[s.id] = sel.value;
+      });
+      return { mode:"questionnaire", answers };
+    }
+
+    const EJ = {
+      strength: [["Sentadillas","Puente de glúteos","Flexiones inclinadas","Plancha"],["Zancadas hacia atrás","Flexiones","Remo con mochila","Superman"],["Sentadilla búlgara","Peso muerto a una pierna","Flexiones de hombro (pike)","Fondos en silla firme"]],
+      endurance_energy: [["Marcha rápida","Jumping jacks sin salto","Sentadillas","Escaladores lentos"],["Subir escalón","Patinadores","Rodillas al pecho","Sombra de boxeo"],["Caminata o trote 20 min","Burpees sin salto","Zancadas alternas","Escaladores"]],
+      mobility: [["Gato-camello","Rotación torácica","Círculos de cadera","Ángeles en la pared"],["Perro-pájaro","Estiramiento de flexores de cadera","Puente de glúteos","Retracción de escápulas"],["El mejor estiramiento del mundo","Sentadilla profunda asistida","Bisagra de cadera","Postura del niño"]]
+    };
+    const COMP = {
+      "Core": ["Bicho muerto 3 × 8 por lado","Plancha lateral 2 × 20 s por lado","Perro-pájaro 3 × 8 por lado"],
+      "Movilidad": ["Gato-camello × 10","Rotación torácica × 8 por lado","Círculos de tobillo y cadera × 10"],
+      "Postura": ["Ángeles en la pared 2 × 10","Retracción de escápulas 2 × 12","Estiramiento de pecho en puerta 30 s"]
+    };
+    const WARM = ["Marcha en el sitio 2 min","Círculos de brazos y cadera 1 min","Sentadillas suaves × 10"];
+    const COOL = ["Isquiotibiales 30 s por lado","Flexores de cadera 30 s por lado","Respiración lenta 1 min"];
+    const DIAS = ["Lunes","Martes","Miércoles","Jueves","Viernes","Sábado","Domingo"];
+
+    const list = (t, a) => `<h3>${t}</h3><ul>${a.map((x) => `<li>${x}</li>`).join("")}</ul>`;
+
+    function renderPlan(payload) {
+      const a = payload.answers || {};
+      const level = ["beginner","intermediate","advanced"].includes(a.level) ? a.level : "beginner";
+      const goal = EJ[a.goal] ? a.goal : "strength";
+      const mins = ["15_20_min","30_45_min","60_min"].includes(a.duration) ? a.duration : "15_20_min";
+      const train = { beginner: [0,2,4], intermediate: [0,1,3,4], advanced: [0,1,2,4,5] }[level];
+      const sets = { "15_20_min": 2, "30_45_min": 3, "60_min": 4 }[mins];
+      const reps = { beginner: "8-10", intermediate: "10-12", advanced: "12-15" }[level];
+      const timed = goal !== "strength";
+      const dose = goal === "endurance_energy" ? "30 s de trabajo, 30 s de pausa" : timed ? "40 s suaves" : `${reps} repeticiones`;
+      const names = Object.keys(COMP);
+      let n = 0;
+
+      const days = DIAS.map((day, i) => {
+        if (!train.includes(i)) {
+          const rest = i === 6
+            ? list("Descanso", ["Día libre o paseo tranquilo"])
+            : list("Recuperación activa (15 min)", ["Caminata suave 10 min", ...COOL.slice(0, 2)]);
+          return `<details><summary>${day}: recuperación</summary>${rest}</details>`;
+        }
+        const k = n++;
+        const main = EJ[goal][k % 3].map((e) => /min/.test(e) ? e : `${e}: ${sets} series de ${dose}`);
+        const comp = names[k % names.length];
+        const extra = mins === "15_20_min" ? COMP[comp].slice(0, 1) : COMP[comp];
+        return `<details${k === 0 ? " open" : ""}><summary>${day}: entrenamiento ${k + 1} + ${comp.toLowerCase()}</summary>
+          ${list("Calentamiento", WARM)}${list("Rutina principal", main)}
+          ${list("Complementaria: " + comp, extra)}${list("Vuelta a la calma", COOL)}</details>`;
+      });
+
+      const custom = ["level","goal","duration"].some((id) => a[id] && ![level, goal, mins].includes(a[id]));
+      const aviso = custom ? "<p>Tu respuesta personalizada aún no ajusta el plan; usé la opción base en ese punto.</p>" : "";
+      const notas = a.notes && a.notes !== "No"
+        ? "<p><strong>Revisa tus notas:</strong> el plan no las adapta solo. Cambia u omite lo que te cause molestia o requiera algo que no tienes.</p>" : "";
+
+      document.getElementById("plan").innerHTML = `<h2>Tu semana</h2>${aviso}${notas}${days.join("")}
+        <div class="day">${list("Progresión de 4 semanas", ["Semana 1: aprende la técnica y deja margen","Semana 2: añade 2 repeticiones o 5 s","Semana 3: añade una serie a los dos primeros ejercicios","Semana 4: baja una serie para recuperarte"])}
+        <p>Detente si sientes dolor agudo, mareo o dolor en el pecho, y consulta a un profesional.</p></div>`;
+    }
+
+    function showPayload(payload) {
+      output.textContent = JSON.stringify(payload, null, 2);
+      renderPlan(payload);
+      document.getElementById("plan").scrollIntoView();
+    }
+
+    document.getElementById("submit-btn").addEventListener("click", () => showPayload(collectAnswers(false)));
+    document.getElementById("skip-btn").addEventListener("click", () => showPayload(collectAnswers(true)));
+    renderForm();
+  </script>
+</body>
+</html>
